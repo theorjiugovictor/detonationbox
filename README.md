@@ -37,7 +37,21 @@ DetonationBox lets any developer or CI/CD pipeline safely detonate untrusted pac
    docker compose up --build -d
    ```
 
-## Headless API Usage (CI / Local CLI / Legacy Sweep)
+## Headless API & Live MCP Server (Coding Agents / CI / Local CLI)
+
+Connect any AI coding agent (Claude Code, Cursor, Antigravity) via Streamable HTTP MCP so packages and repos are detonated on Vultr before installing:
+
+```json
+{
+  "mcpServers": {
+    "detonationbox": {
+      "url": "https://detonationbox.70-34-212-154.nip.io/mcp"
+    }
+  }
+}
+```
+
+Or trigger via REST API:
 
 ```bash
 # Detonate a public GitHub repository

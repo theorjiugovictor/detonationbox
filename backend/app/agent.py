@@ -9,6 +9,7 @@ Flow:
 """
 
 import asyncio
+import difflib
 import json
 import re
 import time
@@ -24,6 +25,7 @@ from .models import (
     DetonateRequest,
     DetonationReport,
     Finding,
+    RemediationResult,
     StepRecord,
 )
 from .sandbox import run_in_sandbox
@@ -55,6 +57,7 @@ class DetonationAgent:
             timeout=45.0,
         )
         self.runs: dict[str, DetonationReport] = {}
+        self.run_files: dict[str, dict[str, str]] = {}
         self.queues: dict[str, list[asyncio.Queue[dict[str, Any]]]] = {}
 
     def subscribe(self, run_id: str) -> asyncio.Queue[dict[str, Any]]:
@@ -173,6 +176,8 @@ class DetonationAgent:
                 report.metadata["file_list"] = sorted(files.keys())
                 report.metadata["manifest_preview"] = manifest[:500]
 
+            self.run_files[run_id] = dict(files)
+
             file_summary = "\n".join(
                 f"--- FILE: {path} ---\n{content[:2500]}"
                 for path, content in sorted(files.items())
@@ -290,9 +295,14 @@ class DetonationAgent:
             # FINAL STEP: Structured Security Verdict
             verdict_sys = (
                 "You are DetonationBox issuing the final security verdict based ONLY on real sandbox evidence. "
-                "Be strict: any canary credential access, OOM kill, hard timeout, blocked malicious egress, destructive write/delete attempt, "
-                "or embedded hardcoded private key MUST produce verdict='BLOCK' and risk_score >= 85. "
-                "Clean packages/repos with zero violations produce verdict='ALLOW' and risk_score <= 15. "
+                "Be accurate and avoid false positives: distinguish REAL hardcoded secret literals (actual key values like "
+                "'-----BEGIN RSA PRIVATE KEY-----', 'sk_live_...', or hardcoded base64 secret strings) from normal code "
+                "that merely takes a variable parameter such as Buffer.from(privateKeyRaw, 'base64') or os.getenv(...). "
+                "Never BLOCK solely for normal crypto/HTTP library code when there is no hardcoded secret literal and zero "
+                "canary/OOM/timeout/destructive violations. "
+                "Conversely, any REAL canary credential access, OOM kill, hard timeout, blocked malicious egress, destructive "
+                "write/delete attempt, or ACTUAL hardcoded private key literal MUST produce verdict='BLOCK' and risk_score >= 85. "
+                "Clean packages/repos with zero real violations produce verdict='ALLOW' and risk_score <= 15. "
                 "Use standard universal security compliance tags such as 'SLSA Supply-Chain', 'CWE-798 Hardcoded Key', "
                 "'CWE-400 Resource Exhaustion', 'OWASP A08 Integrity', or 'CIS Container Isolation'. "
                 "Report findings ONLY about the inspected target files/packages, never about internal harness syntax retries. "
@@ -358,6 +368,92 @@ class DetonationAgent:
             report.total_duration_ms = int((time.monotonic() - start) * 1000)
             report.executive_summary = f"Detonation failed: {exc}"
             await self._emit(run_id, "error", {"error": str(exc), "report": report.model_dump()})
+
+    async def remediate_run(self, run_id: str) -> RemediationResult:
+        if run_id not in self.runs:
+            raise KeyError("Run not found")
+        report = self.runs[run_id]
+        orig_files = self.run_files.get(run_id, {})
+        if not orig_files:
+            raise ValueError("No source files available to patch for this run.")
+
+        start = time.monotonic()
+        file_summary = "\n".join(
+            f"--- FILE: {path} ---\n{content[:3000]}"
+            for path, content in sorted(orig_files.items())
+        )
+        findings_summary = json.dumps([f.model_dump() for f in report.findings], indent=2)
+
+        patch_sys = (
+            "You are DetonationBox Auto-Remediation. Given malicious or vulnerable files and verified detonation findings, "
+            "write a minimal, surgical security patch that removes ALL credential theft, hardcoded private keys, "
+            "obfuscated beacons, outbound exfiltration, destructive filesystem calls, and memory/CPU bombs while keeping "
+            "the legitimate public API working cleanly. Also write a short Python verification harness to import and "
+            "test the patched files in /tmp/work.\n"
+            "Return ONLY valid JSON with keys:\n"
+            '  "patch_summary": string (1-2 crisp sentences explaining what was removed/fixed),\n'
+            '  "patched_files": object mapping relative file paths (only the modified files) to their full clean patched content,\n'
+            '  "verify_harness": string (self-contained Python script that imports/tests the patched modules in /tmp/work/packages and prints PASS)'
+        )
+        patch_user = (
+            f"Target: {report.title}\n"
+            f"Findings:\n{findings_summary}\n\n"
+            f"Original files:\n{file_summary}"
+        )
+
+        patch_data, _ = await self._call_llm(
+            patch_sys,
+            patch_user,
+            required_keys=("patch_summary", "patched_files", "verify_harness"),
+        )
+
+        patched_map = dict(orig_files)
+        diffs: list[str] = []
+        for path, new_content in (patch_data.get("patched_files") or {}).items():
+            old_content = orig_files.get(path, "")
+            patched_map[path] = str(new_content)
+            diff_lines = list(
+                difflib.unified_diff(
+                    old_content.splitlines(keepends=True),
+                    str(new_content).splitlines(keepends=True),
+                    fromfile=f"a/{path}",
+                    tofile=f"b/{path}",
+                    lineterm="",
+                )
+            )
+            if diff_lines:
+                diffs.append("\n".join(line.rstrip("\n") for line in diff_lines))
+
+        unified_diff = "\n\n".join(diffs) if diffs else "# No file diff generated"
+
+        # Re-detonate the patched files in a brand-new air-gapped Vultr sandbox!
+        sb = await run_in_sandbox(
+            files=patched_map,
+            harness_code=patch_data["verify_harness"],
+        )
+        tel = sb.telemetry
+        verified_safe = (
+            tel.exit_code == 0
+            and not tel.oom_killed
+            and not tel.timed_out
+            and len(tel.canary_hits) == 0
+        )
+
+        result = RemediationResult(
+            patch_summary=patch_data.get("patch_summary", "Removed hostile behavior and verified in fresh sandbox."),
+            diff=unified_diff,
+            before_verdict=report.verdict or "BLOCK",
+            after_verdict="ALLOW" if verified_safe else "QUARANTINE",
+            before_risk=report.risk_score or 90,
+            after_risk=5 if verified_safe else 45,
+            verified_safe=verified_safe,
+            verification_stdout=sb.stdout,
+            verification_stderr=sb.stderr,
+            telemetry=tel,
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
+        report.remediation = result
+        return result
 
 
 agent = DetonationAgent()

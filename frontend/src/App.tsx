@@ -72,6 +72,20 @@ interface StepRecord {
   timestamp: string;
 }
 
+interface RemediationResult {
+  patch_summary: string;
+  diff: string;
+  before_verdict: "ALLOW" | "QUARANTINE" | "BLOCK";
+  after_verdict: "ALLOW" | "QUARANTINE" | "BLOCK";
+  before_risk: number;
+  after_risk: number;
+  verified_safe: boolean;
+  verification_stdout: string;
+  verification_stderr: string;
+  telemetry: SandboxTelemetry;
+  duration_ms: number;
+}
+
 interface DetonationReport {
   run_id: string;
   status: "running" | "completed" | "failed";
@@ -88,6 +102,7 @@ interface DetonationReport {
   containment_summary?: string | null;
   findings: Finding[];
   steps: StepRecord[];
+  remediation?: RemediationResult | null;
   metadata?: {
     file_list?: string[];
     github_url?: string | null;
@@ -150,8 +165,9 @@ export default function App() {
 
   const [report, setReport] = useState<DetonationReport | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [isRemediating, setIsRemediating] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [snippetTab, setSnippetTab] = useState<"ci" | "cli" | "cron">("ci");
+  const [snippetTab, setSnippetTab] = useState<"mcp" | "ci" | "cli" | "cron">("mcp");
   const [expandedSteps, setExpandedSteps] = useState<Record<number, boolean>>({});
 
   const refreshMeta = () => {
@@ -282,12 +298,36 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const runRemediation = async () => {
+    if (!report || isRemediating) return;
+    setIsRemediating(true);
+    try {
+      const res = await fetch(`/api/runs/${report.run_id}/remediate`, { method: "POST" });
+      if (res.ok) {
+        const rem: RemediationResult = await res.json();
+        setReport((prev) => (prev ? { ...prev, remediation: rem } : prev));
+        refreshMeta();
+      }
+    } finally {
+      setIsRemediating(false);
+    }
+  };
+
   const origin =
     typeof window !== "undefined"
       ? window.location.origin
       : "https://detonationbox.70-34-212-154.nip.io";
 
   const snippets = {
+    mcp: `// Add to Claude Code, Cursor, or Antigravity mcp_config.json
+// Your coding agent automatically detonates packages on Vultr before installing
+{
+  "mcpServers": {
+    "detonationbox": {
+      "url": "${origin}/mcp"
+    }
+  }
+}`,
     ci: `# .github/workflows/detonationbox.yml
 - name: Detonate PR Dependencies on Vultr
   run: |
@@ -459,10 +499,10 @@ curl -fsS -X POST ${origin}/api/detonate \\
                   {
                     id: "integrations" as const,
                     icon: Terminal,
-                    title: "CI / Local CLI / Legacy Cron",
+                    title: "MCP / CI / Local CLI / Cron",
                     subtitle:
-                      "Drop-in headless triggers for GitHub Actions, pre-commit hooks, and scheduled sweeps.",
-                    tag: "HEADLESS API",
+                      "Connect AI coding agents via MCP, or gate GitHub Actions, pre-commit hooks, and auto-update sweeps.",
+                    tag: "MCP + API",
                   },
                 ] as const
               ).map((card) => {
@@ -667,9 +707,10 @@ curl -fsS -X POST ${origin}/api/detonate \\
                   Trigger DetonationBox headlessly from CI/CD pipelines, local pre-commit hooks, or
                   scheduled production lockfile sweeps. All execution runs on Vultr.
                 </p>
-                <div className="flex gap-1 border-b border-white/[0.08] pb-2">
+                <div className="flex flex-wrap gap-1 border-b border-white/[0.08] pb-2">
                   {(
                     [
+                      ["mcp", "MCP Agent"],
                       ["ci", "GitHub Actions"],
                       ["cli", "Local CLI"],
                       ["cron", "Legacy Cron"],
@@ -982,6 +1023,101 @@ curl -fsS -X POST ${origin}/api/detonate \\
                         </span>
                       </div>
                     )}
+                    {report.status === "completed" &&
+                      (report.verdict === "BLOCK" || report.verdict === "QUARANTINE") &&
+                      !report.remediation && (
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4">
+                          <span className="text-xs text-zinc-400">
+                            Close the loop: generate a surgical security patch and verify it in a
+                            brand-new Vultr sandbox.
+                          </span>
+                          <button
+                            onClick={runRemediation}
+                            disabled={isRemediating}
+                            className="inline-flex items-center gap-2 rounded-lg bg-white px-3.5 py-2 text-xs font-medium text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
+                          >
+                            {isRemediating ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                Patching & Re-Detonating...
+                              </>
+                            ) : (
+                              <>
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                Auto-Patch & Re-Detonate
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                  </div>
+                )}
+
+                {/* Verified Auto-Remediation Card */}
+                {report.remediation && (
+                  <div className="animate-fade-up rounded-xl border border-emerald-500/30 bg-[#0c0c10]/95 backdrop-blur">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3.5">
+                      <div className="flex items-center gap-2.5">
+                        <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                          Verified Auto-Remediation
+                        </h3>
+                        <span className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-zinc-200">
+                          {report.remediation.before_verdict} ({report.remediation.before_risk}) -&gt;{" "}
+                          {report.remediation.after_verdict} ({report.remediation.after_risk})
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => copyText("diff", report.remediation!.diff)}
+                        className="inline-flex items-center gap-1 rounded border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-white/10"
+                      >
+                        {copiedKey === "diff" ? (
+                          <Check className="h-3 w-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedKey === "diff" ? "Copied Diff" : "Copy Diff"}
+                      </button>
+                    </div>
+                    <div className="space-y-3 p-5">
+                      <p className="text-sm text-zinc-200">{report.remediation.patch_summary}</p>
+                      <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-400">
+                        <span>
+                          Fresh Sandbox:{" "}
+                          <strong className="text-zinc-200">
+                            {report.remediation.telemetry.container_id}
+                          </strong>
+                        </span>
+                        <span>·</span>
+                        <span>exit {report.remediation.telemetry.exit_code}</span>
+                        <span>·</span>
+                        <span>
+                          {report.remediation.telemetry.canary_hits.length} canaries
+                        </span>
+                        <span>·</span>
+                        <span className="text-emerald-400">Destroyed</span>
+                        <span>·</span>
+                        <span>{(report.remediation.duration_ms / 1000).toFixed(2)}s</span>
+                      </div>
+                      <pre className="max-h-72 overflow-auto rounded-lg border border-white/[0.07] bg-[#050507] p-3.5 font-mono text-[11px] leading-relaxed">
+                        {report.remediation.diff.split("\n").map((line, i) => (
+                          <div
+                            key={i}
+                            className={
+                              line.startsWith("+") && !line.startsWith("+++")
+                                ? "bg-emerald-500/10 text-emerald-300"
+                                : line.startsWith("-") && !line.startsWith("---")
+                                ? "bg-red-500/10 text-red-300"
+                                : line.startsWith("@@")
+                                ? "text-zinc-500"
+                                : "text-zinc-400"
+                            }
+                          >
+                            {line || " "}
+                          </div>
+                        ))}
+                      </pre>
+                    </div>
                   </div>
                 )}
 

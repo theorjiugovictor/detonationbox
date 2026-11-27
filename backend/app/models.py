@@ -66,6 +66,20 @@ class StepRecord(BaseModel):
     timestamp: str
 
 
+class RemediationResult(BaseModel):
+    patch_summary: str
+    diff: str
+    before_verdict: VerdictType
+    after_verdict: VerdictType
+    before_risk: int
+    after_risk: int
+    verified_safe: bool
+    verification_stdout: str = ""
+    verification_stderr: str = ""
+    telemetry: SandboxTelemetry
+    duration_ms: int
+
+
 class DetonationReport(BaseModel):
     run_id: str
     status: Literal["running", "completed", "failed"]
@@ -82,4 +96,5 @@ class DetonationReport(BaseModel):
     containment_summary: str | None = None
     findings: list[Finding] = Field(default_factory=list)
     steps: list[StepRecord] = Field(default_factory=list)
+    remediation: RemediationResult | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)

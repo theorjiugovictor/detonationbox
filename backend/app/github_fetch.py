@@ -147,6 +147,23 @@ async def fetch_github_target(url_or_slug: str) -> tuple[str, str, dict[str, str
                                     if r.status_code == 200:
                                         rel = f"{e['name']}/{sname}"
                                         files[rel] = r.text[:MAX_FILE_BYTES]
+                                elif se.get("type") == "dir" and se.get("url"):
+                                    # Support src/<pkg>/ layouts (e.g. pallets/click -> src/click/*.py)
+                                    sub2 = await client.get(se["url"])
+                                    if sub2.status_code == 200:
+                                        for se2 in sub2.json():
+                                            if len(files) >= MAX_FILES:
+                                                break
+                                            sname2 = se2.get("name", "")
+                                            if (
+                                                se2.get("type") == "file"
+                                                and sname2.endswith((".py", ".js", ".mjs", ".ts", ".tsx", ".sh"))
+                                                and se2.get("download_url")
+                                            ):
+                                                r2 = await client.get(se2["download_url"])
+                                                if r2.status_code == 200:
+                                                    rel2 = f"{e['name']}/{sname}/{sname2}"
+                                                    files[rel2] = r2.text[:MAX_FILE_BYTES]
 
     if not files:
         raise RuntimeError(
