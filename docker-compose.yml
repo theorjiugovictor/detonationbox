@@ -1,0 +1,36 @@
+services:
+  sandbox-image:
+    build:
+      context: ./sandbox
+      dockerfile: Dockerfile
+    image: detonationbox-sandbox:latest
+    command: ["true"]
+    restart: "no"
+
+  detonationbox:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: detonationbox-app:latest
+    env_file:
+      - .env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - detonationbox
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

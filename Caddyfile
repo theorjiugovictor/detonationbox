@@ -1,0 +1,21 @@
+{
+	https_port 8443
+	auto_https disable_redirects
+}
+
+http://detonationbox.70-34-212-154.nip.io {
+	redir https://detonationbox.70-34-212-154.nip.io{uri} permanent
+}
+
+https://detonationbox.70-34-212-154.nip.io:8443 {
+	reverse_proxy detonationbox:8000 {
+		flush_interval -1
+	}
+}
+
+:80 {
+	reverse_proxy detonationbox:8000 {
+		flush_interval -1
+	}
+}
+
