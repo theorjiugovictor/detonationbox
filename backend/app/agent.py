@@ -295,6 +295,7 @@ class DetonationAgent:
                 "Clean packages/repos with zero violations produce verdict='ALLOW' and risk_score <= 15. "
                 "Use standard universal security compliance tags such as 'SLSA Supply-Chain', 'CWE-798 Hardcoded Key', "
                 "'CWE-400 Resource Exhaustion', 'OWASP A08 Integrity', or 'CIS Container Isolation'. "
+                "Report findings ONLY about the inspected target files/packages, never about internal harness syntax retries. "
                 "Return ONLY valid JSON with keys:\n"
                 '  "verdict": "ALLOW" | "QUARANTINE" | "BLOCK",\n'
                 '  "risk_score": integer (0-100),\n'

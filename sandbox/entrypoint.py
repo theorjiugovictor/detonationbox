@@ -76,7 +76,7 @@ def main() -> None:
     canary_before = setup_canaries()
     write_workspace_files(files)
 
-    harness_path = WORK_DIR / "_detonation_harness.py"
+    harness_path = Path("/tmp/_detonation_harness.py")
     harness_path.write_text(harness, encoding="utf-8")
 
     # Small sleep so atime changes are distinguishable on coarse filesystems

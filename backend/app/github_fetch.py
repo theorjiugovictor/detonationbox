@@ -104,7 +104,7 @@ async def fetch_github_target(url_or_slug: str) -> tuple[str, str, dict[str, str
                 name_low = e.get("name", "").lower()
                 if name_low in PRIORITY_MANIFESTS:
                     candidates.insert(0, e)
-                elif name_low.endswith((".py", ".js", ".sh")):
+                elif name_low.endswith((".py", ".js", ".mjs", ".ts", ".tsx", ".sh")):
                     candidates.append(e)
 
             for entry in candidates[:MAX_FILES]:
@@ -119,19 +119,33 @@ async def fetch_github_target(url_or_slug: str) -> tuple[str, str, dict[str, str
                     if fname.lower() in PRIORITY_MANIFESTS:
                         manifest_chunks.append(f"# {fname}\n{text}")
 
-            # 2) If few root python files, inspect one level into src/ or package folder
-            if len(files) < 4:
+            # 2) Inspect one level into common source directories (Python, JS/TS, scripts)
+            if len(files) < MAX_FILES:
                 for e in entries:
-                    if e.get("type") == "dir" and e.get("name") in ("src", repo.replace("-", "_"), "app"):
+                    if len(files) >= MAX_FILES:
+                        break
+                    if e.get("type") == "dir" and e.get("name") in (
+                        "src",
+                        "app",
+                        "lib",
+                        "scripts",
+                        "examples",
+                        repo.replace("-", "_"),
+                    ):
                         sub = await client.get(e["url"])
                         if sub.status_code == 200:
                             for se in sub.json():
                                 if len(files) >= MAX_FILES:
                                     break
-                                if se.get("type") == "file" and se.get("name", "").endswith(".py") and se.get("download_url"):
+                                sname = se.get("name", "")
+                                if (
+                                    se.get("type") == "file"
+                                    and sname.endswith((".py", ".js", ".mjs", ".ts", ".tsx", ".sh"))
+                                    and se.get("download_url")
+                                ):
                                     r = await client.get(se["download_url"])
                                     if r.status_code == 200:
-                                        rel = f"{e['name']}/{se['name']}"
+                                        rel = f"{e['name']}/{sname}"
                                         files[rel] = r.text[:MAX_FILE_BYTES]
 
     if not files:

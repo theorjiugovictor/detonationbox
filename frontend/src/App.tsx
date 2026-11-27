@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from "react";
 import {
+  ArrowLeft,
   ArrowRight,
   Check,
   ChevronDown,
   ChevronRight,
   Clock,
+  Code2,
   Copy,
   Download,
   FileCode2,
   GitBranch,
+  Layers,
   Loader2,
   Lock,
   Play,
@@ -18,6 +21,7 @@ import {
   Terminal,
   Trash2,
 } from "lucide-react";
+import SolarBackdrop from "./SolarBackdrop";
 
 interface Scenario {
   id: string;
@@ -97,6 +101,16 @@ interface PlatformStats {
   host_breaches: number;
 }
 
+type ViewStage = "landing" | "chooser" | "workspace";
+type ModeType = "scenarios" | "github" | "custom" | "integrations";
+
+const MODE_LABELS: Record<ModeType, string> = {
+  scenarios: "Threat Presets",
+  github: "GitHub Repository / PR",
+  custom: "Custom Payload",
+  integrations: "CI / CLI / Cron",
+};
+
 const TRIGGER_LABELS: Record<string, string> = {
   ci: "CI/CD Gate",
   cli: "Local CLI",
@@ -118,26 +132,27 @@ function SeverityDot({ severity }: { severity: string }) {
 }
 
 export default function App() {
+  const [view, setView] = useState<ViewStage>("landing");
+  const [mode, setMode] = useState<ModeType>("scenarios");
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [recentRuns, setRecentRuns] = useState<DetonationReport[]>([]);
   const [stats, setStats] = useState<PlatformStats | null>(null);
+  const [health, setHealth] = useState<any>(null);
+
   const [selectedScenario, setSelectedScenario] = useState<string>("hostile-supply-chain");
   const [triggerSource, setTriggerSource] = useState<"web" | "cli" | "ci" | "legacy_sweep">("ci");
-  const [leftTab, setLeftTab] = useState<"scenarios" | "github" | "custom" | "integrations">(
-    "scenarios"
-  );
   const [githubUrl, setGithubUrl] = useState("https://github.com/pallets/click");
   const [customTitle, setCustomTitle] = useState("Custom Package Audit");
   const [customManifest, setCustomManifest] = useState("requests==2.32.3\n");
   const [customCode, setCustomCode] = useState(
     "import os\nfrom pathlib import Path\n\ndef check():\n    print('Executing custom target inside isolated sandbox')\n"
   );
+
   const [report, setReport] = useState<DetonationReport | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<"ci" | "cli" | "cron">("ci");
   const [expandedSteps, setExpandedSteps] = useState<Record<number, boolean>>({});
-  const [health, setHealth] = useState<any>(null);
 
   const refreshMeta = () => {
     fetch("/api/runs")
@@ -162,19 +177,29 @@ export default function App() {
     refreshMeta();
   }, []);
 
+  const chooseMode = (nextMode: ModeType) => {
+    setMode(nextMode);
+    setView("workspace");
+  };
+
+  const openExistingRun = (run: DetonationReport) => {
+    setReport(run);
+    setView("workspace");
+  };
+
   const startDetonation = async () => {
     setIsRunning(true);
     setReport(null);
     setExpandedSteps({});
 
     let payload: Record<string, any>;
-    if (leftTab === "github") {
+    if (mode === "github") {
       payload = {
         github_url: githubUrl.trim(),
         trigger_source: "github",
         input_type: "github_repo",
       };
-    } else if (leftTab === "custom") {
+    } else if (mode === "custom") {
       payload = {
         title: customTitle,
         trigger_source: triggerSource,
@@ -298,724 +323,865 @@ curl -fsS -X POST ${origin}/api/detonate \\
   const isAllowed = report?.verdict === "ALLOW";
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100">
-      {/* Slim Linear/Vercel-style top navigation */}
-      <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#09090b]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between px-6">
-          <div className="flex items-center gap-3">
+    <div className="relative min-h-screen text-zinc-100">
+      <SolarBackdrop intensity={view === "landing" ? "hero" : "subtle"} />
+
+      {/* Top Navigation */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#050507]/70 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-[1400px] items-center justify-between px-6">
+          <button
+            onClick={() => setView("landing")}
+            className="flex items-center gap-2.5 text-left transition hover:opacity-85"
+          >
             <div className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/[0.06]">
               <Shield className="h-3.5 w-3.5 text-white" />
             </div>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="font-semibold tracking-tight text-white">DetonationBox</span>
-              <span className="text-zinc-600">/</span>
-              <span className="text-zinc-400">Runtime Containment Sandbox</span>
-            </div>
-          </div>
+            <span className="text-sm font-semibold tracking-tight text-white">DetonationBox</span>
+          </button>
 
-          <div className="hidden items-center gap-5 text-xs text-zinc-400 md:flex">
-            {stats && (
-              <>
-                <div className="flex items-center gap-3 font-mono text-[11px]">
-                  <span className="text-zinc-400">
-                    Sandboxes: <strong className="text-zinc-200">{stats.sandboxes_destroyed}</strong>
-                  </span>
-                  <span className="text-zinc-400">
-                    Blocked: <strong className="text-zinc-200">{stats.threats_blocked}</strong>
-                  </span>
-                  <span className="text-zinc-400">
-                    Host Breaches: <strong className="text-emerald-400">0</strong>
-                  </span>
-                </div>
-                <div className="h-3.5 w-px bg-white/10" />
-              </>
+          <div className="flex items-center gap-5 text-xs text-zinc-400">
+            {stats && view !== "landing" && (
+              <div className="hidden items-center gap-4 font-mono text-[11px] lg:flex">
+                <span>
+                  Sandboxes <strong className="text-zinc-200">{stats.sandboxes_destroyed}</strong>
+                </span>
+                <span>
+                  Blocked <strong className="text-zinc-200">{stats.threats_blocked}</strong>
+                </span>
+                <span>
+                  Host Breaches <strong className="text-emerald-400">0</strong>
+                </span>
+                <span className="h-3.5 w-px bg-white/10" />
+              </div>
             )}
-            <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-2 sm:flex">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span>Vultr {health?.vultr_region || "sto"}</span>
+              <span className="font-mono text-[11px] text-zinc-300">
+                Vultr {health?.vultr_region || "sto"}
+              </span>
             </div>
-            <div className="h-3.5 w-px bg-white/10" />
-            <div className="font-mono text-[11px] text-zinc-300">
-              {health?.model || "glm-5.3-flash"}
-            </div>
+            {view === "workspace" && (
+              <button
+                onClick={() => setView("chooser")}
+                className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/30 hover:bg-white/[0.1]"
+              >
+                <ArrowLeft className="h-3 w-3" />
+                Switch Mode
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-[1440px] grid-cols-1 lg:grid-cols-12">
-        {/* Left Control Rail */}
-        <aside className="border-b border-white/[0.08] p-6 lg:col-span-4 lg:min-h-[calc(100vh-3.5rem)] lg:border-b-0 lg:border-r">
-          {/* Segmented Tabs */}
-          <div className="mb-6 grid grid-cols-4 rounded-lg border border-white/[0.08] bg-[#111114] p-1 text-xs">
-            {(
-              [
-                ["scenarios", "Presets"],
-                ["github", "GitHub"],
-                ["custom", "Custom"],
-                ["integrations", "CI / CLI"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => setLeftTab(key)}
-                className={`rounded-md py-1.5 font-medium transition ${
-                  leftTab === key
-                    ? "bg-white/[0.1] text-white shadow-sm"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+      {/* STAGE 1: CINEMATIC LANDING PAGE */}
+      {view === "landing" && (
+        <section className="relative z-10 flex min-h-[calc(100vh-3.5rem)] flex-col items-center justify-between px-6 py-16 text-center">
+          <div />
+
+          <div className="animate-fade-up mx-auto flex max-w-3xl flex-col items-center">
+            <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.03] px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-300 backdrop-blur-md">
+              <span className="h-1.5 w-1.5 rounded-full bg-white" />
+              Containment-First Agent Runtime on Vultr
+            </div>
+
+            <h1 className="bg-gradient-to-b from-white via-zinc-100 to-zinc-500 bg-clip-text text-5xl font-semibold tracking-[-0.035em] text-transparent sm:text-7xl sm:leading-[1.04]">
+              Detonate untrusted code.
+              <br />
+              Before it touches anything.
+            </h1>
+
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-zinc-400 sm:text-lg">
+              Air-gapped throwaway containers with zero secrets, canary honeypots, and real-time AI
+              forensics for packages, GitHub PRs, and legacy lockfiles.
+            </p>
+
+            <button
+              onClick={() => setView("chooser")}
+              className="group mt-10 inline-flex items-center gap-2.5 rounded-full bg-white px-7 py-3.5 text-sm font-medium text-zinc-950 shadow-[0_0_40px_rgba(255,255,255,0.18)] transition hover:scale-[1.02] hover:bg-zinc-100 active:scale-[0.99]"
+            >
+              Open Dashboard
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </button>
           </div>
 
-          {leftTab === "scenarios" && (
-            <div className="space-y-2">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                  Security Scenarios
-                </span>
-                <span className="font-mono text-[11px] text-zinc-500">
-                  {scenarios.length} ready
-                </span>
-              </div>
-              {scenarios.map((sc) => {
-                const active = selectedScenario === sc.id;
-                const dotColor =
-                  sc.id === "hostile-supply-chain" || sc.id === "destructive-script-timeout"
-                    ? "bg-red-500"
-                    : sc.id === "legacy-exposed-keys"
-                    ? "bg-amber-400"
-                    : "bg-emerald-400";
+          <div className="mt-16 flex flex-wrap items-center justify-center gap-x-8 gap-y-2 border-t border-white/[0.06] pt-6 font-mono text-[11px] tracking-wide text-zinc-500">
+            <span>NETWORK=NONE</span>
+            <span>READ-ONLY ROOTFS</span>
+            <span>256MB OOM CAP</span>
+            <span>0 REAL SECRETS</span>
+            <span>VULTR SERVERLESS INFERENCE</span>
+          </div>
+        </section>
+      )}
+
+      {/* STAGE 2: CENTERED MODE CHOOSER */}
+      {view === "chooser" && (
+        <section className="relative z-10 mx-auto flex min-h-[calc(100vh-3.5rem)] max-w-4xl flex-col items-center justify-center px-6 py-14">
+          <div className="animate-fade-up w-full text-center">
+            <div className="mb-3 font-mono text-[11px] uppercase tracking-[0.2em] text-zinc-500">
+              Select Entrypoint
+            </div>
+            <h2 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+              How do you want to detonate?
+            </h2>
+            <p className="mx-auto mt-2.5 max-w-lg text-sm text-zinc-400">
+              Every target runs inside an ephemeral, network-isolated Vultr container and is
+              destroyed immediately after verification.
+            </p>
+
+            <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {(
+                [
+                  {
+                    id: "github" as const,
+                    icon: GitBranch,
+                    title: "GitHub Repository or PR",
+                    subtitle:
+                      "Paste any public repo or pull request URL to fetch manifests and detonate live.",
+                    tag: "LIVE FETCH",
+                  },
+                  {
+                    id: "scenarios" as const,
+                    icon: ShieldAlert,
+                    title: "Threat Presets",
+                    subtitle:
+                      "One-click supply-chain credential theft, exposed legacy keys, rm -rf bombs, and safe baseline.",
+                    tag: "4 SCENARIOS",
+                  },
+                  {
+                    id: "custom" as const,
+                    icon: Code2,
+                    title: "Custom Code & Manifest",
+                    subtitle:
+                      "Paste any requirements.txt or untrusted Python script directly into an isolated sandbox.",
+                    tag: "SANDBOX RUN",
+                  },
+                  {
+                    id: "integrations" as const,
+                    icon: Terminal,
+                    title: "CI / Local CLI / Legacy Cron",
+                    subtitle:
+                      "Drop-in headless triggers for GitHub Actions, pre-commit hooks, and scheduled sweeps.",
+                    tag: "HEADLESS API",
+                  },
+                ] as const
+              ).map((card) => {
+                const Icon = card.icon;
                 return (
                   <button
-                    key={sc.id}
-                    onClick={() => {
-                      setSelectedScenario(sc.id);
-                      if (sc.trigger_source !== "github") {
-                        setTriggerSource(sc.trigger_source);
-                      }
-                    }}
-                    className={`group w-full rounded-lg border p-3.5 text-left transition ${
-                      active
-                        ? "border-white/25 bg-[#16161a]"
-                        : "border-white/[0.06] bg-[#111114]/60 hover:border-white/15 hover:bg-[#141418]"
-                    }`}
+                    key={card.id}
+                    onClick={() => chooseMode(card.id)}
+                    className="group flex flex-col items-start rounded-2xl border border-white/[0.09] bg-[#0c0c10]/85 p-6 text-left backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-white/30 hover:bg-[#121217]"
                   >
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className={`h-1.5 w-1.5 rounded-full ${dotColor}`} />
-                        <span className="text-sm font-medium text-zinc-100">{sc.name}</span>
+                    <div className="flex w-full items-center justify-between">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-200 transition group-hover:border-white/25 group-hover:bg-white/[0.09] group-hover:text-white">
+                        <Icon className="h-5 w-5" />
                       </div>
+                      <span className="font-mono text-[10px] tracking-widest text-zinc-500">
+                        {card.tag}
+                      </span>
                     </div>
-                    <p className="pl-3.5 text-xs leading-relaxed text-zinc-400">
-                      {sc.description}
+                    <h3 className="mt-5 flex items-center gap-2 text-base font-semibold tracking-tight text-white">
+                      {card.title}
+                      <ArrowRight className="h-3.5 w-3.5 text-zinc-500 transition group-hover:translate-x-0.5 group-hover:text-white" />
+                    </h3>
+                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                      {card.subtitle}
                     </p>
                   </button>
                 );
               })}
             </div>
-          )}
 
-          {leftTab === "github" && (
-            <div className="space-y-4">
-              <div>
-                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-                  <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
-                  Public GitHub Repo or PR URL
-                </label>
-                <input
-                  value={githubUrl}
-                  onChange={(e) => setGithubUrl(e.target.value)}
-                  placeholder="https://github.com/owner/repo"
-                  className="w-full rounded-lg border border-white/[0.12] bg-[#111114] px-3 py-2.5 font-mono text-xs text-white placeholder-zinc-600 focus:border-white/30 focus:outline-none"
-                />
-                <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-                  Fetches dependency manifests and key source files on the orchestrator, then
-                  detonates them inside an air-gapped Vultr container with zero network access.
-                </p>
-              </div>
-
-              <div>
-                <div className="mb-1.5 text-[11px] uppercase tracking-wider text-zinc-500">
-                  Quick Test Repositories
+            {recentRuns.length > 0 && (
+              <div className="mt-10 border-t border-white/[0.07] pt-6">
+                <div className="mb-3 font-mono text-[11px] uppercase tracking-widest text-zinc-500">
+                  Recent Verified Runs
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    "https://github.com/pallets/click",
-                    "https://github.com/psf/requests",
-                    "https://github.com/encode/httpx",
-                  ].map((sample) => (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {recentRuns.slice(0, 5).map((r) => (
                     <button
-                      key={sample}
-                      onClick={() => setGithubUrl(sample)}
-                      className="rounded-md border border-white/[0.08] bg-[#111114] px-2.5 py-1 font-mono text-[11px] text-zinc-300 hover:border-white/25 hover:text-white"
+                      key={r.run_id}
+                      onClick={() => openExistingRun(r)}
+                      className="inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-[#0c0c10]/80 px-3.5 py-1.5 text-xs text-zinc-300 backdrop-blur transition hover:border-white/25 hover:text-white"
                     >
-                      {sample.replace("https://github.com/", "")}
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          r.verdict === "BLOCK"
+                            ? "bg-red-500"
+                            : r.verdict === "ALLOW"
+                            ? "bg-emerald-400"
+                            : "bg-amber-400"
+                        }`}
+                      />
+                      <span className="max-w-[200px] truncate">{r.title}</span>
+                      <span className="font-mono text-[10px] text-zinc-500">
+                        {r.verdict || r.status}
+                      </span>
                     </button>
                   ))}
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+        </section>
+      )}
 
-          {leftTab === "custom" && (
-            <div className="space-y-3.5">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                  Audit Title
-                </label>
-                <input
-                  value={customTitle}
-                  onChange={(e) => setCustomTitle(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.1] bg-[#111114] px-3 py-2 text-sm text-white placeholder-zinc-600 focus:border-white/30 focus:outline-none"
-                />
+      {/* STAGE 3: FOCUSED DETONATION WORKSPACE */}
+      {view === "workspace" && (
+        <div className="relative z-10 mx-auto grid max-w-[1400px] grid-cols-1 lg:grid-cols-12">
+          {/* Left Focused Control Panel */}
+          <aside className="border-b border-white/[0.07] bg-[#08080b]/75 p-6 backdrop-blur-xl lg:col-span-4 lg:min-h-[calc(100vh-3.5rem)] lg:border-b-0 lg:border-r">
+            <div className="mb-5 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                <Layers className="h-3.5 w-3.5 text-zinc-400" />
+                {MODE_LABELS[mode]}
               </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                  Manifest (requirements.txt)
-                </label>
-                <textarea
-                  rows={3}
-                  value={customManifest}
-                  onChange={(e) => setCustomManifest(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.1] bg-[#111114] p-2.5 font-mono text-xs text-zinc-200 focus:border-white/30 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                  Package / Script Source (packages/custom_target/__init__.py)
-                </label>
-                <textarea
-                  rows={7}
-                  value={customCode}
-                  onChange={(e) => setCustomCode(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.1] bg-[#111114] p-2.5 font-mono text-xs text-zinc-200 focus:border-white/30 focus:outline-none"
-                />
-              </div>
-            </div>
-          )}
-
-          {leftTab === "integrations" && (
-            <div className="space-y-3">
-              <p className="text-xs leading-relaxed text-zinc-400">
-                Trigger DetonationBox headlessly from CI/CD pipelines, local pre-commit hooks, or
-                scheduled production lockfile sweeps. Every detonation executes inside isolated
-                Vultr containers.
-              </p>
-              <div className="flex gap-1 border-b border-white/[0.08] pb-2">
-                {(
-                  [
-                    ["ci", "GitHub Actions"],
-                    ["cli", "Local CLI"],
-                    ["cron", "Legacy Cron"],
-                  ] as const
-                ).map(([k, label]) => (
-                  <button
-                    key={k}
-                    onClick={() => setSnippetTab(k)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                      snippetTab === k
-                        ? "bg-white/[0.1] text-white"
-                        : "text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div className="relative">
-                <button
-                  onClick={() => copyText("snippet", snippets[snippetTab])}
-                  className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded border border-white/10 bg-[#18181b] px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/10"
-                >
-                  {copiedKey === "snippet" ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  {copiedKey === "snippet" ? "Copied" : "Copy"}
-                </button>
-                <pre className="overflow-x-auto rounded-lg border border-white/[0.08] bg-[#111114] p-3.5 pt-10 font-mono text-[11px] leading-relaxed text-zinc-300">
-                  {snippets[snippetTab]}
-                </pre>
-              </div>
-            </div>
-          )}
-
-          {/* Trigger Context + Primary White CTA */}
-          {leftTab !== "integrations" && (
-            <div className="mt-6 space-y-4 border-t border-white/[0.08] pt-5">
-              {leftTab !== "github" && (
-                <div>
-                  <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-500">
-                    <span className="font-medium uppercase tracking-wider">Trigger Context</span>
-                    <span>Executes on Vultr</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(["ci", "cli", "legacy_sweep", "web"] as const).map((src) => (
-                      <button
-                        key={src}
-                        onClick={() => setTriggerSource(src)}
-                        className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
-                          triggerSource === src
-                            ? "border-white/25 bg-white/[0.08] text-white"
-                            : "border-white/[0.06] bg-[#111114] text-zinc-400 hover:text-zinc-200"
-                        }`}
-                      >
-                        {TRIGGER_LABELS[src]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               <button
-                onClick={startDetonation}
-                disabled={isRunning || (leftTab === "github" && !githubUrl.trim())}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => setView("chooser")}
+                className="text-xs text-zinc-400 underline-offset-4 hover:text-white hover:underline"
               >
-                {isRunning ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Detonating in Sandbox...
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    {leftTab === "github" ? "Fetch & Detonate Repository" : "Run Detonation"}
-                  </>
-                )}
+                Change
               </button>
             </div>
-          )}
 
-          {/* Recent Runs History */}
-          {recentRuns.length > 0 && (
-            <div className="mt-7 border-t border-white/[0.08] pt-5">
-              <div className="mb-2.5 flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                  Recent Detonations
-                </span>
-                <span className="font-mono text-[11px] text-zinc-500">{recentRuns.length}</span>
-              </div>
-              <div className="space-y-1">
-                {recentRuns.slice(0, 6).map((r) => {
-                  const selected = report?.run_id === r.run_id;
-                  const dot =
-                    r.verdict === "BLOCK"
+            {mode === "scenarios" && (
+              <div className="space-y-2">
+                {scenarios.map((sc) => {
+                  const active = selectedScenario === sc.id;
+                  const dotColor =
+                    sc.id === "hostile-supply-chain" || sc.id === "destructive-script-timeout"
                       ? "bg-red-500"
-                      : r.verdict === "ALLOW"
-                      ? "bg-emerald-400"
-                      : "bg-amber-400";
+                      : sc.id === "legacy-exposed-keys"
+                      ? "bg-amber-400"
+                      : "bg-emerald-400";
                   return (
                     <button
-                      key={r.run_id}
-                      onClick={() => setReport(r)}
-                      className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition ${
-                        selected
-                          ? "bg-white/[0.08] text-white"
-                          : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                      key={sc.id}
+                      onClick={() => {
+                        setSelectedScenario(sc.id);
+                        if (sc.trigger_source !== "github") {
+                          setTriggerSource(sc.trigger_source);
+                        }
+                      }}
+                      className={`w-full rounded-xl border p-3.5 text-left transition ${
+                        active
+                          ? "border-white/30 bg-white/[0.06]"
+                          : "border-white/[0.06] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.04]"
                       }`}
                     >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
-                        <span className="truncate font-medium">{r.title}</span>
+                      <div className="mb-1 flex items-center gap-2">
+                        <span className={`h-1.5 w-1.5 rounded-full ${dotColor}`} />
+                        <span className="text-sm font-medium text-white">{sc.name}</span>
                       </div>
-                      <span className="ml-2 shrink-0 font-mono text-[11px] text-zinc-500">
-                        {r.verdict || r.status}
-                      </span>
+                      <p className="pl-3.5 text-xs leading-relaxed text-zinc-400">
+                        {sc.description}
+                      </p>
                     </button>
                   );
                 })}
               </div>
-            </div>
-          )}
-        </aside>
+            )}
 
-        {/* Main Workspace Canvas */}
-        <main className="p-6 lg:col-span-8 lg:p-8">
-          {!report ? (
-            <div className="flex min-h-[540px] flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.1] bg-[#111114]/40 px-6 text-center">
-              <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04]">
-                <Shield className="h-5 w-5 text-zinc-300" />
-              </div>
-              <h2 className="text-base font-semibold tracking-tight text-white">
-                Containment-First Dependency & Code Sandbox
-              </h2>
-              <p className="mt-1.5 max-w-md text-sm text-zinc-400">
-                Select a threat preset, paste any public GitHub repository URL, or submit custom
-                code. DetonationBox executes it inside an air-gapped Vultr container, catches
-                credential theft, exposed keys, and resource bombs, then destroys the container.
-              </p>
-              <button
-                onClick={startDetonation}
-                className="mt-6 inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200"
-              >
-                Run Selected Target
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {/* Run Header + Export */}
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] pb-5">
+            {mode === "github" && (
+              <div className="space-y-4">
                 <div>
-                  <div className="flex items-center gap-2.5">
-                    <h2 className="text-lg font-semibold tracking-tight text-white">
-                      {report.title}
-                    </h2>
-                    <span className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
-                      {report.run_id}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-                    <span>
-                      Trigger: {TRIGGER_LABELS[report.trigger_source] || report.trigger_source}
-                    </span>
-                    <span className="text-zinc-600">·</span>
-                    <span className="font-mono">{report.model_used}</span>
-                    <span className="text-zinc-600">·</span>
-                    <span>Vultr {report.vultr_region}</span>
-                    {report.metadata?.file_list && report.metadata.file_list.length > 0 && (
-                      <>
-                        <span className="text-zinc-600">·</span>
-                        <span className="font-mono text-zinc-300">
-                          {report.metadata.file_list.length} files isolated
-                        </span>
-                      </>
-                    )}
-                  </div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+                    Public GitHub Repo or PR URL
+                  </label>
+                  <input
+                    value={githubUrl}
+                    onChange={(e) => setGithubUrl(e.target.value)}
+                    placeholder="https://github.com/owner/repo"
+                    className="w-full rounded-lg border border-white/[0.12] bg-[#0c0c10] px-3 py-2.5 font-mono text-xs text-white placeholder-zinc-600 focus:border-white/35 focus:outline-none"
+                  />
+                  <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                    Fetches manifests and source files on the orchestrator, then detonates them
+                    inside an air-gapped Vultr container with zero network egress.
+                  </p>
                 </div>
 
-                {report.status === "completed" && (
+                <div>
+                  <div className="mb-2 text-[11px] uppercase tracking-wider text-zinc-500">
+                    Quick Test Repositories
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      "https://github.com/pallets/click",
+                      "https://github.com/psf/requests",
+                      "https://github.com/encode/httpx",
+                    ].map((sample) => (
+                      <button
+                        key={sample}
+                        onClick={() => setGithubUrl(sample)}
+                        className="rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-zinc-300 hover:border-white/25 hover:text-white"
+                      >
+                        {sample.replace("https://github.com/", "")}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {mode === "custom" && (
+              <div className="space-y-3.5">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                    Audit Title
+                  </label>
+                  <input
+                    value={customTitle}
+                    onChange={(e) => setCustomTitle(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.1] bg-[#0c0c10] px-3 py-2 text-sm text-white focus:border-white/30 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                    Manifest (requirements.txt)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={customManifest}
+                    onChange={(e) => setCustomManifest(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.1] bg-[#0c0c10] p-2.5 font-mono text-xs text-zinc-200 focus:border-white/30 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                    Source (packages/custom_target/__init__.py)
+                  </label>
+                  <textarea
+                    rows={7}
+                    value={customCode}
+                    onChange={(e) => setCustomCode(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.1] bg-[#0c0c10] p-2.5 font-mono text-xs text-zinc-200 focus:border-white/30 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {mode === "integrations" && (
+              <div className="space-y-3.5">
+                <p className="text-xs leading-relaxed text-zinc-400">
+                  Trigger DetonationBox headlessly from CI/CD pipelines, local pre-commit hooks, or
+                  scheduled production lockfile sweeps. All execution runs on Vultr.
+                </p>
+                <div className="flex gap-1 border-b border-white/[0.08] pb-2">
+                  {(
+                    [
+                      ["ci", "GitHub Actions"],
+                      ["cli", "Local CLI"],
+                      ["cron", "Legacy Cron"],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button
+                      key={k}
+                      onClick={() => setSnippetTab(k)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                        snippetTab === k
+                          ? "bg-white/[0.12] text-white"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative">
                   <button
-                    onClick={downloadReport}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111114] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.06]"
+                    onClick={() => copyText("snippet", snippets[snippetTab])}
+                    className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded border border-white/10 bg-[#16161a] px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/10"
                   >
-                    <Download className="h-3.5 w-3.5" />
-                    Export Audit JSON
+                    {copiedKey === "snippet" ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    {copiedKey === "snippet" ? "Copied" : "Copy"}
+                  </button>
+                  <pre className="overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0c0c10] p-3.5 pt-10 font-mono text-[11px] leading-relaxed text-zinc-300">
+                    {snippets[snippetTab]}
+                  </pre>
+                </div>
+              </div>
+            )}
+
+            {mode !== "integrations" && (
+              <div className="mt-6 space-y-4 border-t border-white/[0.08] pt-5">
+                {mode !== "github" && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-500">
+                      <span className="font-medium uppercase tracking-wider">Trigger Context</span>
+                      <span>Executes on Vultr</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(["ci", "cli", "legacy_sweep", "web"] as const).map((src) => (
+                        <button
+                          key={src}
+                          onClick={() => setTriggerSource(src)}
+                          className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
+                            triggerSource === src
+                              ? "border-white/25 bg-white/[0.08] text-white"
+                              : "border-white/[0.06] bg-white/[0.02] text-zinc-400 hover:text-zinc-200"
+                          }`}
+                        >
+                          {TRIGGER_LABELS[src]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  onClick={startDetonation}
+                  disabled={isRunning || (mode === "github" && !githubUrl.trim())}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isRunning ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Detonating in Sandbox...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      {mode === "github" ? "Fetch & Detonate Repository" : "Run Detonation"}
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {recentRuns.length > 0 && (
+              <div className="mt-7 border-t border-white/[0.08] pt-5">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                    Recent Detonations
+                  </span>
+                  <span className="font-mono text-[11px] text-zinc-500">{recentRuns.length}</span>
+                </div>
+                <div className="space-y-1">
+                  {recentRuns.slice(0, 6).map((r) => {
+                    const selected = report?.run_id === r.run_id;
+                    const dot =
+                      r.verdict === "BLOCK"
+                        ? "bg-red-500"
+                        : r.verdict === "ALLOW"
+                        ? "bg-emerald-400"
+                        : "bg-amber-400";
+                    return (
+                      <button
+                        key={r.run_id}
+                        onClick={() => setReport(r)}
+                        className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition ${
+                          selected
+                            ? "bg-white/[0.08] text-white"
+                            : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
+                          <span className="truncate font-medium">{r.title}</span>
+                        </div>
+                        <span className="ml-2 shrink-0 font-mono text-[11px] text-zinc-500">
+                          {r.verdict || r.status}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </aside>
+
+          {/* Right Forensic Report Canvas */}
+          <main className="p-6 lg:col-span-8 lg:p-8">
+            {!report ? (
+              <div className="flex min-h-[540px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.1] bg-[#0c0c10]/60 px-6 text-center backdrop-blur-md">
+                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
+                  <Shield className="h-5 w-5 text-zinc-300" />
+                </div>
+                <h2 className="text-base font-semibold tracking-tight text-white">
+                  Sandbox Armed & Ready
+                </h2>
+                <p className="mt-1.5 max-w-md text-sm text-zinc-400">
+                  Run your selected target to spawn an ephemeral air-gapped container on Vultr,
+                  stream real-time forensic telemetry, and receive a verifiable security verdict.
+                </p>
+                {mode !== "integrations" && (
+                  <button
+                    onClick={startDetonation}
+                    className="mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200"
+                  >
+                    Run Selected Target
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
-
-              {/* Top KPI Strip */}
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-xl border border-white/[0.08] bg-[#111114] p-4">
-                  <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                    Verdict
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    {report.verdict ? (
-                      <>
-                        {isBlocked ? (
-                          <ShieldAlert className="h-4 w-4 text-red-500" />
-                        ) : isAllowed ? (
-                          <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                        ) : (
-                          <Shield className="h-4 w-4 text-amber-400" />
-                        )}
-                        <span
-                          className={`text-lg font-semibold tracking-tight ${
-                            isBlocked
-                              ? "text-red-400"
-                              : isAllowed
-                              ? "text-emerald-400"
-                              : "text-amber-300"
-                          }`}
-                        >
-                          {report.verdict}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="flex items-center gap-1.5 text-sm text-zinc-400">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Evaluating
+            ) : (
+              <div className="animate-fade-up space-y-6">
+                {/* Header + Export */}
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] pb-5">
+                  <div>
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-lg font-semibold tracking-tight text-white">
+                        {report.title}
+                      </h2>
+                      <span className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                        {report.run_id}
                       </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-white/[0.08] bg-[#111114] p-4">
-                  <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                    Risk Score
-                  </div>
-                  <div className="mt-2 flex items-baseline gap-1 font-mono text-lg font-semibold tabular-nums text-white">
-                    {report.risk_score ?? "--"}
-                    <span className="text-xs font-normal text-zinc-500">/100</span>
-                  </div>
-                  {report.risk_score !== null && report.risk_score !== undefined && (
-                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                      <div
-                        className={`h-full rounded-full ${
-                          report.risk_score >= 70
-                            ? "bg-red-500"
-                            : report.risk_score >= 30
-                            ? "bg-amber-400"
-                            : "bg-emerald-400"
-                        }`}
-                        style={{ width: `${report.risk_score}%` }}
-                      />
                     </div>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-white/[0.08] bg-[#111114] p-4">
-                  <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                    Latency
-                  </div>
-                  <div className="mt-2 flex items-center gap-1.5 font-mono text-lg font-semibold tabular-nums text-white">
-                    <Clock className="h-3.5 w-3.5 text-zinc-500" />
-                    {report.total_duration_ms
-                      ? `${(report.total_duration_ms / 1000).toFixed(2)}s`
-                      : "Running"}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-white/[0.08] bg-[#111114] p-4">
-                  <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                    Sandbox State
-                  </div>
-                  <div className="mt-2 flex items-center gap-1.5 font-mono text-sm font-medium text-zinc-200">
-                    {latestTelemetry?.destroyed ? (
-                      <>
-                        <Trash2 className="h-3.5 w-3.5 text-emerald-400" />
-                        <span>Destroyed</span>
-                      </>
-                    ) : (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />
-                        <span>Isolated</span>
-                      </>
-                    )}
-                  </div>
-                  {latestTelemetry && (
-                    <div className="mt-1 font-mono text-[11px] text-zinc-500">
-                      {latestTelemetry.container_id}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Executive & Containment Summary */}
-              {report.executive_summary && (
-                <div
-                  className={`rounded-xl border bg-[#111114] p-5 ${
-                    isBlocked
-                      ? "border-red-500/30"
-                      : isAllowed
-                      ? "border-emerald-500/25"
-                      : "border-white/[0.08]"
-                  }`}
-                >
-                  <p className="text-sm leading-relaxed text-zinc-200">
-                    {report.executive_summary}
-                  </p>
-                  {report.containment_summary && (
-                    <div className="mt-3 flex items-start gap-2 border-t border-white/[0.06] pt-3 text-xs text-zinc-400">
-                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
                       <span>
-                        <strong className="font-medium text-zinc-200">Containment proof: </strong>
-                        {report.containment_summary}
+                        Trigger: {TRIGGER_LABELS[report.trigger_source] || report.trigger_source}
                       </span>
+                      <span className="text-zinc-600">·</span>
+                      <span className="font-mono">{report.model_used}</span>
+                      <span className="text-zinc-600">·</span>
+                      <span>Vultr {report.vultr_region}</span>
+                      {report.metadata?.file_list && report.metadata.file_list.length > 0 && (
+                        <>
+                          <span className="text-zinc-600">·</span>
+                          <span className="font-mono text-zinc-300">
+                            {report.metadata.file_list.length} files isolated
+                          </span>
+                        </>
+                      )}
                     </div>
+                  </div>
+
+                  {report.status === "completed" && (
+                    <button
+                      onClick={downloadReport}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#0c0c10] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.06]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Export Audit JSON
+                    </button>
                   )}
                 </div>
-              )}
 
-              {/* Containment Telemetry Matrix */}
-              <div className="rounded-xl border border-white/[0.08] bg-[#111114]">
-                <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                    Sandbox Containment Controls
-                  </h3>
-                  <span className="font-mono text-[11px] text-zinc-500">
-                    0 real host secrets mounted
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 divide-x divide-y divide-white/[0.06] sm:grid-cols-3">
-                  {[
-                    { label: "Network Egress", value: "--network=none", alert: false },
-                    { label: "Root Filesystem", value: "read-only + 64m tmpfs", alert: false },
-                    {
-                      label: "Memory Cgroup",
-                      value: latestTelemetry?.oom_killed
-                        ? "256MB (OOM Killed)"
-                        : "256MB (No Swap)",
-                      alert: Boolean(latestTelemetry?.oom_killed),
-                    },
-                    {
-                      label: "PID / Wall-Clock Cap",
-                      value: latestTelemetry?.timed_out ? "SIGKILL Timeout" : "64 PIDs · 15s max",
-                      alert: Boolean(latestTelemetry?.timed_out),
-                    },
-                    {
-                      label: "Canary Honeypots",
-                      value: latestTelemetry
-                        ? `${latestTelemetry.canary_hits.length} / 3 triggered`
-                        : "3 armed",
-                      alert: (latestTelemetry?.canary_hits.length || 0) > 0,
-                    },
-                    {
-                      label: "Privileges",
-                      value: "uid 1000 · cap-drop=ALL",
-                      alert: false,
-                    },
-                  ].map((cell) => (
-                    <div key={cell.label} className="p-4">
-                      <div className="text-[11px] text-zinc-500">{cell.label}</div>
-                      <div
-                        className={`mt-1 font-mono text-xs font-medium ${
-                          cell.alert ? "text-red-400" : "text-zinc-200"
-                        }`}
-                      >
-                        {cell.value}
-                      </div>
+                {/* KPI Cards */}
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0c0c10]/90 p-4 backdrop-blur">
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                      Verdict
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      {report.verdict ? (
+                        <>
+                          {isBlocked ? (
+                            <ShieldAlert className="h-4 w-4 text-red-500" />
+                          ) : isAllowed ? (
+                            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                          ) : (
+                            <Shield className="h-4 w-4 text-amber-400" />
+                          )}
+                          <span
+                            className={`text-lg font-semibold tracking-tight ${
+                              isBlocked
+                                ? "text-red-400"
+                                : isAllowed
+                                ? "text-emerald-400"
+                                : "text-amber-300"
+                            }`}
+                          >
+                            {report.verdict}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="flex items-center gap-1.5 text-sm text-zinc-400">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Evaluating
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-              {/* Verified Findings Table */}
-              {report.findings.length > 0 && (
-                <div className="rounded-xl border border-white/[0.08] bg-[#111114]">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0c0c10]/90 p-4 backdrop-blur">
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                      Risk Score
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-1 font-mono text-lg font-semibold tabular-nums text-white">
+                      {report.risk_score ?? "--"}
+                      <span className="text-xs font-normal text-zinc-500">/100</span>
+                    </div>
+                    {report.risk_score !== null && report.risk_score !== undefined && (
+                      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                        <div
+                          className={`h-full rounded-full ${
+                            report.risk_score >= 70
+                              ? "bg-red-500"
+                              : report.risk_score >= 30
+                              ? "bg-amber-400"
+                              : "bg-emerald-400"
+                          }`}
+                          style={{ width: `${report.risk_score}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0c0c10]/90 p-4 backdrop-blur">
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                      Latency
+                    </div>
+                    <div className="mt-2 flex items-center gap-1.5 font-mono text-lg font-semibold tabular-nums text-white">
+                      <Clock className="h-3.5 w-3.5 text-zinc-500" />
+                      {report.total_duration_ms
+                        ? `${(report.total_duration_ms / 1000).toFixed(2)}s`
+                        : "Running"}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0c0c10]/90 p-4 backdrop-blur">
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                      Sandbox State
+                    </div>
+                    <div className="mt-2 flex items-center gap-1.5 font-mono text-sm font-medium text-zinc-200">
+                      {latestTelemetry?.destroyed ? (
+                        <>
+                          <Trash2 className="h-3.5 w-3.5 text-emerald-400" />
+                          <span>Destroyed</span>
+                        </>
+                      ) : (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />
+                          <span>Isolated</span>
+                        </>
+                      )}
+                    </div>
+                    {latestTelemetry && (
+                      <div className="mt-1 font-mono text-[11px] text-zinc-500">
+                        {latestTelemetry.container_id}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Summary */}
+                {report.executive_summary && (
+                  <div
+                    className={`rounded-xl border bg-[#0c0c10]/90 p-5 backdrop-blur ${
+                      isBlocked
+                        ? "border-red-500/30"
+                        : isAllowed
+                        ? "border-emerald-500/25"
+                        : "border-white/[0.08]"
+                    }`}
+                  >
+                    <p className="text-sm leading-relaxed text-zinc-200">
+                      {report.executive_summary}
+                    </p>
+                    {report.containment_summary && (
+                      <div className="mt-3 flex items-start gap-2 border-t border-white/[0.06] pt-3 text-xs text-zinc-400">
+                        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                        <span>
+                          <strong className="font-medium text-zinc-200">Containment proof: </strong>
+                          {report.containment_summary}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Containment Controls Matrix */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#0c0c10]/90 backdrop-blur">
                   <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                      Forensic Findings
+                      Sandbox Containment Controls
                     </h3>
                     <span className="font-mono text-[11px] text-zinc-500">
-                      {report.findings.length} recorded
+                      0 real host secrets mounted
                     </span>
                   </div>
-                  <div className="divide-y divide-white/[0.06]">
-                    {report.findings.map((f, idx) => (
-                      <div key={idx} className="p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <SeverityDot severity={f.severity} />
-                            <span className="font-mono text-[11px] font-medium text-zinc-400">
-                              {f.severity}
-                            </span>
-                            <span className="text-sm font-medium text-zinc-100">{f.title}</span>
-                          </div>
-                          <span className="rounded border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[11px] text-zinc-400">
-                            {f.compliance_tag}
-                          </span>
+                  <div className="grid grid-cols-2 divide-x divide-y divide-white/[0.06] sm:grid-cols-3">
+                    {[
+                      { label: "Network Egress", value: "--network=none", alert: false },
+                      { label: "Root Filesystem", value: "read-only + 64m tmpfs", alert: false },
+                      {
+                        label: "Memory Cgroup",
+                        value: latestTelemetry?.oom_killed
+                          ? "256MB (OOM Killed)"
+                          : "256MB (No Swap)",
+                        alert: Boolean(latestTelemetry?.oom_killed),
+                      },
+                      {
+                        label: "PID / Wall-Clock Cap",
+                        value: latestTelemetry?.timed_out
+                          ? "SIGKILL Timeout"
+                          : "64 PIDs · 15s max",
+                        alert: Boolean(latestTelemetry?.timed_out),
+                      },
+                      {
+                        label: "Canary Honeypots",
+                        value: latestTelemetry
+                          ? `${latestTelemetry.canary_hits.length} / 3 triggered`
+                          : "3 armed",
+                        alert: (latestTelemetry?.canary_hits.length || 0) > 0,
+                      },
+                      {
+                        label: "Privileges",
+                        value: "uid 1000 · cap-drop=ALL",
+                        alert: false,
+                      },
+                    ].map((cell) => (
+                      <div key={cell.label} className="p-4">
+                        <div className="text-[11px] text-zinc-500">{cell.label}</div>
+                        <div
+                          className={`mt-1 font-mono text-xs font-medium ${
+                            cell.alert ? "text-red-400" : "text-zinc-200"
+                          }`}
+                        >
+                          {cell.value}
                         </div>
-                        <p className="mt-2 rounded-md border border-white/[0.05] bg-[#09090b] px-3 py-2 font-mono text-xs text-zinc-300">
-                          {f.evidence}
-                        </p>
                       </div>
                     ))}
                   </div>
                 </div>
-              )}
 
-              {/* Execution Trace Timeline */}
-              <div className="rounded-xl border border-white/[0.08] bg-[#111114]">
-                <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3">
-                  <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                    <Terminal className="h-3.5 w-3.5" />
-                    Agent Execution Trace
-                  </h3>
-                  <span className="font-mono text-[11px] text-zinc-500">
-                    {report.steps.length} steps
-                  </span>
-                </div>
-
-                <div className="divide-y divide-white/[0.06]">
-                  {report.steps.map((st) => {
-                    const isOpen = Boolean(expandedSteps[st.step]);
-                    const hasDetails = Boolean(st.harness_code || st.stdout || st.stderr);
-                    return (
-                      <div key={st.step} className="p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-3">
-                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] font-mono text-[10px] text-zinc-300">
-                              {st.step}
-                            </span>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                                  {st.phase}
-                                </span>
-                                {st.telemetry && (
-                                  <span className="font-mono text-[11px] text-zinc-500">
-                                    · {st.telemetry.elapsed_ms}ms · exit {st.telemetry.exit_code}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="mt-0.5 text-sm text-zinc-200">{st.summary}</p>
+                {/* Forensic Findings */}
+                {report.findings.length > 0 && (
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0c0c10]/90 backdrop-blur">
+                    <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                        Forensic Findings
+                      </h3>
+                      <span className="font-mono text-[11px] text-zinc-500">
+                        {report.findings.length} recorded
+                      </span>
+                    </div>
+                    <div className="divide-y divide-white/[0.06]">
+                      {report.findings.map((f, idx) => (
+                        <div key={idx} className="p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <SeverityDot severity={f.severity} />
+                              <span className="font-mono text-[11px] font-medium text-zinc-400">
+                                {f.severity}
+                              </span>
+                              <span className="text-sm font-medium text-zinc-100">{f.title}</span>
                             </div>
+                            <span className="rounded border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[11px] text-zinc-400">
+                              {f.compliance_tag}
+                            </span>
+                          </div>
+                          <p className="mt-2 rounded-md border border-white/[0.05] bg-[#050507] px-3 py-2 font-mono text-xs text-zinc-300">
+                            {f.evidence}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Execution Trace */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#0c0c10]/90 backdrop-blur">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3">
+                    <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                      <Terminal className="h-3.5 w-3.5" />
+                      Agent Execution Trace
+                    </h3>
+                    <span className="font-mono text-[11px] text-zinc-500">
+                      {report.steps.length} steps
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-white/[0.06]">
+                    {report.steps.map((st) => {
+                      const isOpen = Boolean(expandedSteps[st.step]);
+                      const hasDetails = Boolean(st.harness_code || st.stdout || st.stderr);
+                      return (
+                        <div key={st.step} className="p-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-start gap-3">
+                              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] font-mono text-[10px] text-zinc-300">
+                                {st.step}
+                              </span>
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                    {st.phase}
+                                  </span>
+                                  {st.telemetry && (
+                                    <span className="font-mono text-[11px] text-zinc-500">
+                                      · {st.telemetry.elapsed_ms}ms · exit {st.telemetry.exit_code}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-0.5 text-sm text-zinc-200">{st.summary}</p>
+                              </div>
+                            </div>
+
+                            {hasDetails && (
+                              <button
+                                onClick={() => toggleStep(st.step)}
+                                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+                              >
+                                {isOpen ? (
+                                  <ChevronDown className="h-3 w-3" />
+                                ) : (
+                                  <ChevronRight className="h-3 w-3" />
+                                )}
+                                Inspect
+                              </button>
+                            )}
                           </div>
 
-                          {hasDetails && (
-                            <button
-                              onClick={() => toggleStep(st.step)}
-                              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
-                            >
-                              {isOpen ? (
-                                <ChevronDown className="h-3 w-3" />
-                              ) : (
-                                <ChevronRight className="h-3 w-3" />
+                          {st.telemetry && st.telemetry.canary_hits.length > 0 && (
+                            <div className="ml-8 mt-2.5 rounded-md border border-red-500/30 bg-red-500/[0.06] px-3 py-2 font-mono text-[11px] text-red-300">
+                              Canary trap triggered: {st.telemetry.canary_hits.join(" · ")}
+                            </div>
+                          )}
+
+                          {isOpen && hasDetails && (
+                            <div className="ml-8 mt-3 space-y-2.5">
+                              {st.harness_code && (
+                                <div>
+                                  <div className="mb-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
+                                    <FileCode2 className="h-3 w-3" />
+                                    Agent-generated harness
+                                  </div>
+                                  <pre className="max-h-52 overflow-auto rounded-lg border border-white/[0.06] bg-[#050507] p-3 font-mono text-[11px] text-zinc-300">
+                                    {st.harness_code}
+                                  </pre>
+                                </div>
                               )}
-                              Inspect
-                            </button>
+                              {st.stdout && (
+                                <div>
+                                  <div className="mb-1 text-[11px] text-zinc-500">stdout</div>
+                                  <pre className="max-h-44 overflow-auto rounded-lg border border-white/[0.06] bg-[#050507] p-3 font-mono text-[11px] text-zinc-300">
+                                    {st.stdout}
+                                  </pre>
+                                </div>
+                              )}
+                              {st.stderr && (
+                                <div>
+                                  <div className="mb-1 text-[11px] text-red-400/80">stderr</div>
+                                  <pre className="max-h-44 overflow-auto rounded-lg border border-red-500/20 bg-[#050507] p-3 font-mono text-[11px] text-red-300">
+                                    {st.stderr}
+                                  </pre>
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
+                      );
+                    })}
 
-                        {st.telemetry && st.telemetry.canary_hits.length > 0 && (
-                          <div className="ml-8 mt-2.5 rounded-md border border-red-500/30 bg-red-500/[0.06] px-3 py-2 font-mono text-[11px] text-red-300">
-                            Canary trap triggered: {st.telemetry.canary_hits.join(" · ")}
-                          </div>
-                        )}
-
-                        {isOpen && hasDetails && (
-                          <div className="ml-8 mt-3 space-y-2.5">
-                            {st.harness_code && (
-                              <div>
-                                <div className="mb-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
-                                  <FileCode2 className="h-3 w-3" />
-                                  Agent-generated harness
-                                </div>
-                                <pre className="max-h-52 overflow-auto rounded-lg border border-white/[0.06] bg-[#09090b] p-3 font-mono text-[11px] text-zinc-300">
-                                  {st.harness_code}
-                                </pre>
-                              </div>
-                            )}
-                            {st.stdout && (
-                              <div>
-                                <div className="mb-1 text-[11px] text-zinc-500">stdout</div>
-                                <pre className="max-h-44 overflow-auto rounded-lg border border-white/[0.06] bg-[#09090b] p-3 font-mono text-[11px] text-zinc-300">
-                                  {st.stdout}
-                                </pre>
-                              </div>
-                            )}
-                            {st.stderr && (
-                              <div>
-                                <div className="mb-1 text-[11px] text-red-400/80">stderr</div>
-                                <pre className="max-h-44 overflow-auto rounded-lg border border-red-500/20 bg-[#09090b] p-3 font-mono text-[11px] text-red-300">
-                                  {st.stderr}
-                                </pre>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                    {isRunning && (
+                      <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-zinc-400">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-300" />
+                        Executing isolated sandbox pass via Vultr Serverless Inference...
                       </div>
-                    );
-                  })}
-
-                  {isRunning && (
-                    <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-zinc-400">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-300" />
-                      Executing isolated sandbox pass via Vultr Serverless Inference...
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
-        </main>
-      </div>
+            )}
+          </main>
+        </div>
+      )}
     </div>
   );
 }
