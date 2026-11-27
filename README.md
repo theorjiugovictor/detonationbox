@@ -3,6 +3,7 @@
 **Containment-first dependency, script, and repository detonation runtime built on Vultr.**
 
 Live Demo: **https://detonationbox.70-34-212-154.nip.io**
+Demo Video: **https://youtu.be/MFPXGmowTmw**
 
 DetonationBox lets any developer or CI/CD pipeline safely detonate untrusted packages, public GitHub repositories/PRs, AI-generated scripts, and preexisting legacy lockfiles inside air-gapped, throwaway Docker containers on Vultr.
 

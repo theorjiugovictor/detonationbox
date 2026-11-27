@@ -435,13 +435,24 @@ curl -fsS -X POST ${origin}/api/detonate \\
               forensics for packages, GitHub PRs, and legacy lockfiles.
             </p>
 
-            <button
-              onClick={() => setView("chooser")}
-              className="group mt-10 inline-flex items-center gap-2.5 rounded-full bg-white px-7 py-3.5 text-sm font-medium text-zinc-950 shadow-[0_0_40px_rgba(255,255,255,0.18)] transition hover:scale-[1.02] hover:bg-zinc-100 active:scale-[0.99]"
-            >
-              Open Dashboard
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-            </button>
+            <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+              <button
+                onClick={() => setView("chooser")}
+                className="group inline-flex items-center gap-2.5 rounded-full bg-white px-7 py-3.5 text-sm font-medium text-zinc-950 shadow-[0_0_40px_rgba(255,255,255,0.18)] transition hover:scale-[1.02] hover:bg-zinc-100 active:scale-[0.99]"
+              >
+                Open Dashboard
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              </button>
+              <a
+                href="https://youtu.be/MFPXGmowTmw"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-6 py-3.5 text-sm font-medium text-zinc-200 backdrop-blur-md transition hover:border-white/30 hover:bg-white/[0.08] hover:text-white"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Watch Demo
+              </a>
+            </div>
           </div>
 
           <div className="mt-16 flex flex-wrap items-center justify-center gap-x-8 gap-y-2 border-t border-white/[0.06] pt-6 font-mono text-[11px] tracking-wide text-zinc-500">
